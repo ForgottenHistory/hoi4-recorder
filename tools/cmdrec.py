@@ -257,6 +257,7 @@ def main():
     battles = None if a.no_country else countryrec.BattleLog(folder)   # light: read in the date loop, every day
     trace = None if a.no_country else countryrec.CombatTrace(folder)   # own thread, ~1 s polls: last raw state of each combat
     wars = None if a.no_country else countryrec.WarLog(folder, tag)    # ~1 s: on its own thread, every day it gets to
+    world = None if a.no_country else countryrec.WorldLog(folder)     # ~1.5 s: own thread, every day it gets to
     loggers = [(n, v) for n, v in (("templates", templates), ("designs", designs), ("production", production),
                                    ("mios", mios), ("market", market), ("doctrines", doctrines),
                                    ("spirits", spirits), ("politics", politics), ("economy", economy),
@@ -334,6 +335,19 @@ def main():
                 except Exception as e:  # noqa: BLE001
                     print(f"\nwars: {type(e).__name__}: {e}")
 
+    def world_work():
+        while not stop.is_set():
+            time.sleep(0.2)
+            d = latest["date"]
+            day = day_label(d) if d else None
+            if day and world:
+                try:
+                    world.step(day)
+                except Exception as e:  # noqa: BLE001
+                    print(f"\nworld: {type(e).__name__}: {e}")
+
+    world_worker = threading.Thread(target=world_work, name="world", daemon=True)
+    world_worker.start()
     war_worker = threading.Thread(target=war_work, name="wars", daemon=True)
     war_worker.start()
     last, last_day = None, None
@@ -372,7 +386,8 @@ def main():
         wake.set()
         worker.join()
         war_worker.join()
-        for lg in (battles, wars, trace):
+        world_worker.join()
+        for lg in (battles, wars, trace, world):
             if lg:
                 lg.close()
         print(send("bridge.cmdrec off")[0])

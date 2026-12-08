@@ -190,31 +190,11 @@ class CountryLog:
         self.f_eq = self._open("equipment.tsv", "id\tname\ttype\tmodules")
         self.f_intel = self._open("intel.tsv", "date\ttarget\t" + "\t".join(INTEL))
         self.equipment = set()
-        self.f_states = self._open("states.tsv", "date\tstate\towner\tcontroller\tcores")
-        self.f_control = self._open("control.tsv", "date\tprovince\tcontroller")
         self.f_out = self._open("production_output.tsv", "date\t" + "\t".join(OUTPUT_COLS))
-        self.f_world = self._open("world.tsv", "date\ttag\t" + "\t".join(WORLD) + "\tideology\tfaction\tenemies")
         self.output = {}                    # design id -> last written row, so only changes are written
-        self.states, self.control = {}, {}      # last written, so a restart carries on instead of repeating everything
-        with open(os.path.join(folder, "states.tsv"), encoding="utf-8") as h:
-            for line in list(h)[1:]:
-                p = line.rstrip("\n").split("\t")
-                if len(p) == 5 and p[1].isdigit():
-                    self.states[int(p[1])] = (p[2], p[3], p[4])
-        with open(os.path.join(folder, "control.tsv"), encoding="utf-8") as h:
-            for line in list(h)[1:]:
-                p = line.rstrip("\n").split("\t")
-                if len(p) == 3 and p[1].isdigit():
-                    self.control[int(p[1])] = p[2]
-        self.provinces, self.names = None, None
+
     def _open(self, name, header):
-        path = os.path.join(self.folder, name)
-        new = not os.path.exists(path)
-        f = open(path, "a", encoding="utf-8")
-        if new:
-            f.write(header + "\n")
-            f.flush()
-        return f
+        return _open(self.folder, name, header)
 
     def step(self, day):
         """DAY: "YYYY-MM-DD". Records once per day; returns True when it did."""
@@ -228,13 +208,6 @@ class CountryLog:
         self.f_num.write(day + "\t" + "\t".join(n[k] for k in self.cols) + "\n")
         for row in intel(self.tag):
             self.f_intel.write(day + "\t" + "\t".join(row) + "\n")
-        for sid, v in sorted(states().items()):
-            if self.states.get(sid) != v:
-                self.f_states.write(f"{day}\t{sid}\t{v[0]}\t{v[1]}\t{v[2]}\n")
-                self.states[sid] = v
-        self._control(day)
-        for t, nums, ideology, faction, enemies in world():         # ~10 ms
-            self.f_world.write(f"{day}\t{t}\t" + "\t".join(nums[k] for k in WORLD) + f"\t{ideology}\t{faction}\t{enemies}\n")
         for row in output_rows(block):
             if self.output.get(row[0]) != row:
                 self.output[row[0]] = row
@@ -244,7 +217,64 @@ class CountryLog:
             v = self.reader.variant(a)
             self.f_eq.write(f"{eid}\t{v.name}\t{v.type}\t{','.join(v.modules)}\n")
             self.equipment.add(eid)
-        for f in (self.f_num, self.f_eq, self.f_intel, self.f_states, self.f_control, self.f_out, self.f_world):
+        for f in (self.f_num, self.f_eq, self.f_intel, self.f_out):
+            f.flush()
+        return True
+
+    def close(self):
+        for f in (self.f_num, self.f_eq, self.f_intel, self.f_out):
+            f.close()
+
+
+def _open(folder, name, header):
+    """Opens a TSV to append to, writing HEADER first when it is new."""
+    path = os.path.join(folder, name)
+    new = not os.path.exists(path)
+    f = open(path, "a", encoding="utf-8")
+    if new:
+        f.write(header + "\n")
+        f.flush()
+    return f
+
+
+class WorldLog:
+    """world.tsv, states.tsv and control.tsv (see the module docstring), read on their own thread as often as they can
+    be: about 1.5 s a pass in 1939 (the script queries wait on the game), so every 2-3 game days at speed 5. In
+    CountryLog's step (the ~100 s log step) they got a row every few game months."""
+
+    def __init__(self, folder):
+        from hoi4rec.memory import Process
+        self.folder, self.day = folder, None
+        self.proc = Process()
+        self.f_world = _open(folder, "world.tsv", "date\ttag\t" + "\t".join(WORLD) + "\tideology\tfaction\tenemies")
+        self.f_states = _open(folder, "states.tsv", "date\tstate\towner\tcontroller\tcores")
+        self.f_control = _open(folder, "control.tsv", "date\tprovince\tcontroller")
+        self.states, self.control = {}, {}      # last written, so a restart carries on instead of repeating everything
+        with open(os.path.join(folder, "states.tsv"), encoding="utf-8") as h:
+            for line in list(h)[1:]:
+                p = line.rstrip("\n").split("\t")
+                if len(p) == 5 and p[1].isdigit():
+                    self.states[int(p[1])] = (p[2], p[3], p[4])
+        with open(os.path.join(folder, "control.tsv"), encoding="utf-8") as h:
+            for line in list(h)[1:]:
+                p = line.rstrip("\n").split("\t")
+                if len(p) == 3 and p[1].isdigit():
+                    self.control[int(p[1])] = p[2]
+        self.provinces, self.names = None, None
+
+    def step(self, day):
+        """DAY: "YYYY-MM-DD", the game's day as the pass starts. Once per day at most; returns True when it ran."""
+        if day == self.day:
+            return False
+        self.day = day
+        for t, nums, ideology, faction, enemies in world():
+            self.f_world.write(f"{day}\t{t}\t" + "\t".join(nums[k] for k in WORLD) + f"\t{ideology}\t{faction}\t{enemies}\n")
+        for sid, v in sorted(states().items()):
+            if self.states.get(sid) != v:
+                self.f_states.write(f"{day}\t{sid}\t{v[0]}\t{v[1]}\t{v[2]}\n")
+                self.states[sid] = v
+        self._control(day)
+        for f in (self.f_world, self.f_states, self.f_control):
             f.flush()
         return True
 
@@ -263,7 +293,7 @@ class CountryLog:
                 self.f_control.write(f"{day}\t{p}\t{self.control[p]}\n")
 
     def close(self):
-        for f in (self.f_num, self.f_eq, self.f_intel, self.f_states, self.f_control, self.f_out, self.f_world):
+        for f in (self.f_world, self.f_states, self.f_control):
             f.close()
 
 
