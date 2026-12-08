@@ -160,6 +160,8 @@ def main():
     ap.add_argument("--only-player", action="store_true",
                     help="the state logs read only the player's country, not the others every 7 days")
     ap.add_argument("--profile", action="store_true", help="print how long each log's step takes")
+    ap.add_argument("--no-bench", action="store_true",
+                    help="no tick timing (bridge.bench: tick_bench_TIME.tsv, one per session; wall and tick ms per in-game day)")
     ap.add_argument("--no-research", action="store_true", help="no research log (research.tsv)")
     ap.add_argument("--input-apm", action="store_true",
                     help="also count key and mouse presses per second while HOI4 is focused (input.tsv; counts only, "
@@ -189,6 +191,11 @@ def main():
         print("this bridge can't record what a market listing holds (no `cmdrec deref`)")
     record = os.path.join(folder, "command_record.tsv")
     print(send("bridge.cmdrec on " + record)[0])
+    if not a.no_bench:          # the bridge rewrites its file: one per session, so a continued recording keeps the last
+        try:
+            print(send("bridge.bench on " + os.path.join(folder, time.strftime("tick_bench_%Y%m%d_%H%M%S.tsv")))[0])
+        except BridgeError as e:
+            print("no tick timing (bridge.bench):", e)
     on_tick = None
     if a.input_apm and os.name == "nt":      # the record's ms is GetTickCount64() minus the tick it started at
         import ctypes
@@ -369,6 +376,11 @@ def main():
             if lg:
                 lg.close()
         print(send("bridge.cmdrec off")[0])
+        if not a.no_bench:
+            try:
+                send("bridge.bench off")
+            except BridgeError:
+                pass
         events.step()
         shared.new_step()
         for name, log in loggers if last else ():

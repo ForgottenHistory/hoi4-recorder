@@ -8,6 +8,7 @@ CountryLog(folder, tag).step(day) writes, once per day:
   equipment.tsv       equipment variants the block names (handle 70): name, type, modules; written once each
   states.tsv          owner, controller and cores (tags, space-separated) of every state of every country: date, state,
                       owner, controller, cores. The first day lists every state, after that a row only where one changed
+  world.tsv           every existing country's headline numbers weekly (world(): WORLD, ruling ideology, faction)
   control.tsv         who controls each province (live.Provinces): date, province, controller; changes only after day one
   production_output.tsv  per equipment design (handle 70 id) the stockpile, units per day (sum of speed / cost over its
                       lines), factories and lines, a row only when one changed (output_rows; tools/production_output.py backfills)
@@ -24,6 +25,7 @@ CountryLog(folder, tag).step(day) writes, once per day:
 The block refers to templates and equipment by handle ({ id=96 type=70 }); equipment.tsv names the equipment ids,
 division_templates.tsv (hoi4rec/templaterec.py, every country's templates) the template ids.
 """
+import datetime
 import gzip
 import os
 import re
@@ -53,6 +55,24 @@ def numbers(tag, block):
         out[k] = m.group(1) if m else ""
     m = re.search(r"^\t\t\truling_party=(\w+)", block, re.M)
     out["ruling_party"] = m.group(1) if m else ""
+    return out
+
+
+WORLD = ["num_of_civilian_factories", "num_of_military_factories", "num_of_naval_factories", "manpower",
+         "num_divisions", "num_of_controlled_states"]
+
+
+def world():
+    """[(tag, {WORLD name: value text}, ruling ideology, faction name)] for every existing country, one script query:
+    the headline numbers of every country, not only the recorded one's, for whole-world comparisons (an observer game
+    against another run of the same years)."""
+    lines = query('every_country = { limit = { exists = yes } log = "W|[THIS.GetTag]|'
+                  + "|".join(f"[?{v}]" for v in WORLD) + '|[THIS.GetRulingIdeology]|[THIS.GetFactionName]" }')
+    out = []
+    for line in lines:
+        p = line.strip().split("|")
+        if len(p) == 4 + len(WORLD) and p[0] == "W":
+            out.append((p[1], dict(zip(WORLD, p[2:2 + len(WORLD)])), p[-2], p[-1]))
     return out
 
 
@@ -170,6 +190,8 @@ class CountryLog:
         self.f_states = self._open("states.tsv", "date\tstate\towner\tcontroller\tcores")
         self.f_control = self._open("control.tsv", "date\tprovince\tcontroller")
         self.f_out = self._open("production_output.tsv", "date\t" + "\t".join(OUTPUT_COLS))
+        self.f_world = self._open("world.tsv", "date\ttag\t" + "\t".join(WORLD) + "\tideology\tfaction")
+        self.world_next = None              # the day the next world.tsv rows are due
         self.output = {}                    # design id -> last written row, so only changes are written
         self.states, self.control = {}, {}      # last written, so a restart carries on instead of repeating everything
         with open(os.path.join(folder, "states.tsv"), encoding="utf-8") as h:
@@ -209,6 +231,10 @@ class CountryLog:
                 self.f_states.write(f"{day}\t{sid}\t{v[0]}\t{v[1]}\t{v[2]}\n")
                 self.states[sid] = v
         self._control(day)
+        if self.world_next is None or day >= self.world_next:      # weekly (a step can skip days at high speed)
+            for t, nums, ideology, faction in world():
+                self.f_world.write(f"{day}\t{t}\t" + "\t".join(nums[k] for k in WORLD) + f"\t{ideology}\t{faction}\n")
+            self.world_next = (datetime.date.fromisoformat(day) + datetime.timedelta(days=7)).isoformat()
         for row in output_rows(block):
             if self.output.get(row[0]) != row:
                 self.output[row[0]] = row
@@ -218,7 +244,7 @@ class CountryLog:
             v = self.reader.variant(a)
             self.f_eq.write(f"{eid}\t{v.name}\t{v.type}\t{','.join(v.modules)}\n")
             self.equipment.add(eid)
-        for f in (self.f_num, self.f_eq, self.f_intel, self.f_states, self.f_control, self.f_out):
+        for f in (self.f_num, self.f_eq, self.f_intel, self.f_states, self.f_control, self.f_out, self.f_world):
             f.flush()
         return True
 
@@ -237,7 +263,7 @@ class CountryLog:
                 self.f_control.write(f"{day}\t{p}\t{self.control[p]}\n")
 
     def close(self):
-        for f in (self.f_num, self.f_eq, self.f_intel, self.f_states, self.f_control, self.f_out):
+        for f in (self.f_num, self.f_eq, self.f_intel, self.f_states, self.f_control, self.f_out, self.f_world):
             f.close()
 
 
