@@ -63,6 +63,7 @@ the focused window, to input.tsv. Counts only: never which key, never any text o
 Analyse with analyze_cmdrec.py.
 """
 import argparse
+import json
 import os
 import re
 import threading
@@ -72,6 +73,7 @@ import _bridge  # noqa: F401  (puts the hoi4-bridge client on the path)
 from hoi4rec import gamefiles
 from hoi4rec import airrec, countryrec, decisionrec, deploymentrec, doctrinerec, diplomacyrec, economyrec, equipmentrec, eventrec, generalrec, intelligencerec, logisticsrec, marketrec, miorec, navalrec, occupationrec, planrec, politicsrec, productionrec, researchrec, shared, spiritrec, templaterec
 from hoi4rec.gamefiles import game_dir
+import hoi4bridge
 from hoi4bridge import BridgeError, BridgeUnavailable, player_tag, query, send
 
 
@@ -91,6 +93,30 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 # strength (100000 = 100%), org x strength, unknown +0x38, template name
 SNAP_FIELDS = "class=CArmy c1c8 i1e0.a4 ib0.c i20 i28 i78 i30 i40 i38 s3a8.20"
 SNAP_COLUMNS = "owner province order org20 org28 org78 strength orgxstr f38 template"
+
+
+def save_game_version(folder: str):
+    """Write the running game's build to FOLDER/game_version.json: a list of the builds this recording was made
+    with, each {version, timestamp, size, since} (since = local time it was first seen). A recording continued
+    after a game update gets a second entry, and a warning."""
+    v = hoi4bridge.version()
+    if not v:
+        print("this bridge can't report the game version (no bridge.version): game_version.json not written")
+        return
+    path = os.path.join(folder, "game_version.json")
+    builds = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            builds = json.load(f)
+    same = lambda b: (b.get("version"), b.get("timestamp"), b.get("size")) == (v.get("version"), v.get("timestamp"), v.get("size"))
+    if builds and same(builds[-1]):
+        return
+    if builds:
+        print(f"WARNING: this recording was made with {builds[-1].get('version')}, the game is now {v.get('version')}")
+    builds.append({**v, "since": time.strftime("%Y-%m-%d %H:%M:%S")})
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(builds, f, indent=1)
+    print(f"game: {v.get('version')}")
 
 
 def day_label(date_text: str):
@@ -148,6 +174,7 @@ def main():
     folder = os.path.abspath(a.dir) if a.dir else game_dir()
     os.makedirs(folder, exist_ok=True)
     gamefiles.save_load(folder)     # the active mods, for reading the game files later (examples.py)
+    save_game_version(folder)
     unskip = [c for c in SKIP if c not in a.skip]      # the bridge keeps its skip list until the game closes
     if unskip:
         send("bridge.cmdrec unskip " + " ".join(unskip))

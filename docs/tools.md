@@ -29,7 +29,9 @@ template. Two blocks a day: handle 51 (the divisions from the game's setup) and 
 By default the AI's own bookkeeping commands are not recorded (`SKIP` in cmdrec.py: section blocks, force
 concentration, wanted division counts, pings; about half of a late game's record); `--skip` with no class records
 It also copies the launcher's `dlc_load.json` (the active mods) into the folder, so the game files can be read
-through the same mods later.
+through the same mods later, and writes `game_version.json`: the game build the recording was made with
+(`bridge.version`: version string, exe timestamp and image size, and when it was first seen). A recording continued
+after a game update gets a second entry and cmdrec prints a warning, since memory offsets may have moved.
 everything.
 
 The game is never paused. The main loop only polls the date and writes the marks; the state logs below run on a
