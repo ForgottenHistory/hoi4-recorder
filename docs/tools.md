@@ -505,6 +505,26 @@ every 7 days as an animation, with enemy divisions in red. Between saves the lan
 The tool prints how far the replay is from that count. Encirclements and land a peace deal hands over without
 troops are guesses, so save more often for better land.
 
+### `sessionlog.py`
+
+    python tools/sessionlog.py [--out DIR] [--frames-every 60] [--scan-every 600] [--min-count 20]
+    python tools/sessionlog.py report DIR
+
+For the question of why paused frames get slow after hours in one game session although a fresh load of the same
+save is smooth. Runs beside the game until Ctrl+C and keeps going across game restarts (rows carry the pid, so
+restarting and loading the same save gives a fresh baseline in the same files). Needs a bridge with
+`bridge.frames`. Writes `recordings/session_YYYYMMDD_HHMM/`:
+
+- `frames.tsv` one row per minute: `bridge.frames` over the window. `hour_ticks` 0 = paused the whole window;
+  `work_*` is the frame's own CPU time (no vsync wait). Camera, zoom, map mode and open panels change it too.
+- `process.tsv` every 10 min: private MB, working set, handles, GDI/USER objects, threads, scan seconds.
+- `classes.tsv` every 10 min: per RTTI class, the 8-byte-aligned pointers to its primary vtable in the game's
+  private memory (live objects, plus freed ones not yet reused and embedded ones). All primary vtables come from
+  the exe's CompleteObjectLocators (their self rva finds them). 8 GB scans in about 7 s, off the game's threads.
+
+`report DIR` prints paused frame time over time per pid, the process counters, and the classes that grew most
+from the first to the last scan of each pid.
+
 ## Reading the recordings
 
 Read a recording with `rows.py DIR FILE [col=value ...]` (`--schema` prints the file's columns and the format its
