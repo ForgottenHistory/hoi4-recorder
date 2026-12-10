@@ -525,6 +525,23 @@ restarting and loading the same save gives a fresh baseline in the same files). 
 `report DIR` prints paused frame time over time per pid, the process counters, and the classes that grew most
 from the first to the last scan of each pid.
 
+### `camera_probe.py`
+
+    python tools/camera_probe.py [--out recordings/camera_probe]
+
+Measures the map camera: puts it through a fixed routine with its own input (`hoi4rec/gameinput.py`: SendInput to
+the game's window, the game paused through the bridge) and records the camera every frame. Takes the screen for a
+few minutes; needs a running game (not the menu) and the bridge. The camera is found by its height, which the game
+clamps to NFrontend CAMERA_MAX_HEIGHT / CAMERA_MIN_HEIGHT: every float that reads 3000.0 all the way out, the one
+of those that reads 50.0 all the way in. That float is the target position's y; (x, y, z) around it, the look-at
+point after it, FOV, aspect, near and far 0xA4 before x; the drawn (smoothed) position 0x18 before y.
+Routine: one wheel notch at a time through the whole range in and out, at five heights an arrow key, the screen
+edge and a middle-button drag, and a notch with the pointer off centre. Writes `camera.tsv` (t, phase, target
+camera x y z, look-at x y z; map px) and `camera.json` (FOV etc.). Findings (1.19.5): the camera stands 30 px south
+of its look-at point at every height; a notch moves the height by 35 + 5.68e-5 h^1.9 (scaled by the frame's length);
+the drawn camera follows at 9.55/s; keys and edge pan 1.28 x camera y per second, ~0.6 of that north/south; drag is
+1:1; the wheel zooms toward the cursor. hoi4-remade's `Tools/prototypes/camera/hoi4_camera.py` fits and plots them.
+
 ## Reading the recordings
 
 Read a recording with `rows.py DIR FILE [col=value ...]` (`--schema` prints the file's columns and the format its
