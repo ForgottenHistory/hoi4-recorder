@@ -542,6 +542,21 @@ of its look-at point at every height; a notch moves the height by 35 + 5.68e-5 h
 the drawn camera follows at 9.55/s; keys and edge pan 1.28 x camera y per second, ~0.6 of that north/south; drag is
 1:1; the wheel zooms toward the cursor. hoi4-remade's `Tools/prototypes/camera/hoi4_camera.py` fits and plots them.
 
+### `vp_probe.py`
+
+    python tools/vp_probe.py [--out recordings/vp_probe] [--camera ADDR] [--provinces 6521,692,...] [--offset FX,FY]
+
+Measures when the map shows victory point icons and names: for each province, writes the camera (the target, and
+the drawn copy 0x18 before it a hair above the target so the game eases the rest and redraws; a drawn copy equal to
+the target is never drawn from) looking straight at the victory point's spot (`map/unitstacks.txt` type 38), steps
+the height from 55 to 1400 (2 % apart), waits until the shown height (0x20 before the target) is there, and keeps a
+320x100 screen crop around it. `--camera` reuses the address of an earlier run in the same session (the wheel
+search can fail where the camera can't reach 50); `--offset` puts the point elsewhere on screen. Writes
+`PROV.npz` (heights, crops) and `vp_probe.json`. Close event windows first: they cover the screen's centre.
+Findings (1.19.5): the name shows below min(100 + 700 vp / 22, 1000), the icon below min(100 + 900 vp / 22, 1000),
+a capital's name below 1000 and its star below 1100; by the camera's height, not its distance to the icon.
+hoi4-remade's `Tools/prototypes/victory_points/` reads the crops (`vp_cutoffs.py`, `vp_sheet.py`).
+
 ## Reading the recordings
 
 Read a recording with `rows.py DIR FILE [col=value ...]` (`--schema` prints the file's columns and the format its
